@@ -82,17 +82,17 @@ export function indicPhoneticCode(str) {
   let s = str.toLowerCase().trim();
 
   s = s.replace(/sh/g, 's')
-       .replace(/ch/g, 'c')
-       .replace(/ph/g, 'f')
-       .replace(/th/g, 't')
-       .replace(/dh/g, 'd')
-       .replace(/kh/g, 'k')
-       .replace(/gh/g, 'g')
-       .replace(/bh/g, 'b')
-       .replace(/w/g, 'v')
-       .replace(/y/g, 'i')
-       .replace(/ee/g, 'i')
-       .replace(/oo/g, 'u');
+    .replace(/ch/g, 'c')
+    .replace(/ph/g, 'f')
+    .replace(/th/g, 't')
+    .replace(/dh/g, 'd')
+    .replace(/kh/g, 'k')
+    .replace(/gh/g, 'g')
+    .replace(/bh/g, 'b')
+    .replace(/w/g, 'v')
+    .replace(/y/g, 'i')
+    .replace(/ee/g, 'i')
+    .replace(/oo/g, 'u');
 
   s = s.replace(/([a-z])\1+/g, '$1');
 
