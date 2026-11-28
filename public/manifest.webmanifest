@@ -1,0 +1,18 @@
+{
+  "name": "Bol-Khata (बोल-खाता)",
+  "short_name": "Bol-Khata",
+  "description": "Multilingual Voice Ledger & Smart Kirana Soundbox with Offline IndexedDB and UPI Collection",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#111316",
+  "theme_color": "#111316",
+  "orientation": "portrait-primary",
+  "icons": [
+    {
+      "src": "/icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any maskable"
+    }
+  ]
+}

@@ -67,7 +67,7 @@ Traditional digital ledger apps require manual typing and menu navigation, which
 
 ## System Architecture
 
-Bol-Khata is a single-page React application with no backend database. All state is persisted in browser `localStorage` (`bol_khata_lang`, `bol_khata_customers`, `bol_khata_today_tx`) and seeded from `src/data/mockCustomers.js`.
+Bol-Khata is a single-page React application with no backend database. State is persisted locally in browser **IndexedDB** (`bolKhataDB`, with automatic one-time migration from legacy `localStorage` keys) and seeded from `src/data/mockCustomers.js`, with JSON backup/restore and client-side `upi://pay` QR generation.
 
 ```mermaid
 flowchart LR
@@ -113,12 +113,22 @@ flowchart LR
 │   │   ├── CustomerLedger.jsx          # Lal Bahi-Khata customer list, search, and filters
 │   │   ├── DailySummaryModal.jsx       # Aaj Ka Hisaab daily summary modal
 │   │   ├── ErrorBoundary.jsx           # Top-level React error recovery boundary
+│   │   ├── QuickEntrySheet.jsx         # 3-tap manual keypad fallback (no-mic mode)
 │   │   ├── ScenarioBar.jsx             # Preset Pan-India voice scenario trigger strip
+│   │   ├── ShopSettingsModal.jsx       # Store profile, UPI VPA setup, and JSON backup/restore
 │   │   ├── SoundboxLedger.jsx          # Smart Soundbox console, PTT mic, and read-back UI
 │   │   ├── SpeedBenchmarkModal.jsx     # Speed comparison modal
-│   │   └── WhatsAppSlipModal.jsx       # Multilingual WhatsApp receipt generator
+│   │   └── WhatsAppSlipModal.jsx       # Multilingual WhatsApp receipt, UPI QR, & Jama settle
 │   ├── data/
 │   │   └── mockCustomers.js            # Initial Pan-India customers and preset scenarios
+│   ├── hooks/
+│   │   ├── ledgerReducers.js           # Pure transaction & undo reducer helpers
+│   │   ├── useLedgerStore.js           # Async IndexedDB hydration & ledger state hook
+│   │   └── useVoiceTransaction.js      # Web Speech recognition, countdown, & NLU hook
+│   ├── storage/
+│   │   └── db.js                       # IndexedDB wrapper (bolKhataDB) & backup validation
+│   ├── utils/
+│   │   └── upi.js                      # UPI VPA validation & upi://pay URI builder
 │   └── engine/
 │       ├── i18n.js                     # 9 supported languages and regional lexicons
 │       ├── indicNumberParser.js        # Multilingual spoken amount parser & currency formatter
@@ -128,7 +138,8 @@ flowchart LR
 │       └── soundEffects.js             # Web Audio earcons & SpeechSynthesis read-back
 └── tests/
     ├── verify_multilingual.test.js     # Pan-India multilingual NLU test suite
-    └── verify_nlu.test.js              # Core NLU unit and pipeline test suite (npm test)
+    ├── verify_nlu.test.js              # Core NLU unit and pipeline test suite
+    └── verify_v2_core.test.js          # UPI, backup/migration, and ledger reducer tests
 ```
 
 ---

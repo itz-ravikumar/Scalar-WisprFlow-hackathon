@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useEffect } from 'react';
 import { 
   X, 
   Calendar, 
@@ -18,6 +18,14 @@ export default function DailySummaryModal({
   customers, 
   todayTransactions = [] 
 }) {
+  useEffect(() => {
+    const onKeyDown = (e) => {
+      if (e.key === 'Escape') onClose();
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [onClose]);
+
   if (!isOpen) return null;
 
   // Compute daily totals
@@ -35,7 +43,12 @@ export default function DailySummaryModal({
   const secondsSaved = Math.round(voiceEntriesCount * 10.4);
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/60 backdrop-blur-xs p-4 animate-in fade-in">
+    <div
+      className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/60 backdrop-blur-xs p-4 animate-in fade-in"
+      role="dialog"
+      aria-modal="true"
+      aria-labelledby="daily-summary-title"
+    >
       <div className="bg-white rounded-2xl shadow-2xl max-w-md w-full overflow-hidden border border-slate-200">
         {/* Header */}
         <div className="bg-gradient-to-r from-amber-600 to-amber-700 text-white p-5 flex items-center justify-between">
@@ -44,7 +57,7 @@ export default function DailySummaryModal({
               <Calendar className="w-5 h-5 text-white" />
             </div>
             <div>
-              <h3 className="text-base font-bold text-white">
+              <h3 id="daily-summary-title" className="text-base font-bold text-white">
                 Aaj Ka Hisaab (आज का दैनिक सारांश)
               </h3>
               <p className="text-xs text-amber-100">

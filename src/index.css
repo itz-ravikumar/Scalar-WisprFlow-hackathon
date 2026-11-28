@@ -83,3 +83,11 @@
 .led-glow-success {
   animation: ring-glow-success 0.8s ease-in-out;
 }
+
+@media (prefers-reduced-motion: reduce) {
+  .led-glow-listening,
+  .led-glow-amber,
+  .led-glow-success {
+    animation: none;
+  }
+}

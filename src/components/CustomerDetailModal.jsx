@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useEffect } from 'react';
 import { 
   X, 
   Phone, 
@@ -19,12 +19,25 @@ export default function CustomerDetailModal({
   onOpenWhatsAppSlip,
   onQuickVoiceEntry 
 }) {
+  useEffect(() => {
+    const onKeyDown = (e) => {
+      if (e.key === 'Escape') onClose();
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [onClose]);
+
   if (!customer) return null;
 
   const hasDue = customer.balance > 0;
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/60 backdrop-blur-xs p-4 animate-in fade-in">
+    <div
+      className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/60 backdrop-blur-xs p-4 animate-in fade-in"
+      role="dialog"
+      aria-modal="true"
+      aria-labelledby="customer-detail-title"
+    >
       <div className="bg-white rounded-2xl shadow-2xl max-w-lg w-full overflow-hidden border border-slate-200">
         {/* Top Header */}
         <div className="bg-slate-900 text-white p-5 flex items-start justify-between">
@@ -33,7 +46,7 @@ export default function CustomerDetailModal({
               {customer.name.substring(0, 2).toUpperCase()}
             </div>
             <div>
-              <h3 className="text-lg font-bold text-white flex items-center space-x-2">
+              <h3 id="customer-detail-title" className="text-lg font-bold text-white flex items-center space-x-2">
                 <span>{customer.name}</span>
                 <span className="text-xs px-2 py-0.5 rounded-full bg-slate-800 text-amber-300 border border-slate-700">
                   Verified Khata

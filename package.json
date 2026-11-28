@@ -7,14 +7,13 @@
     "dev": "vite",
     "build": "vite build",
     "preview": "vite preview",
-    "test": "node tests/verify_nlu.test.js"
+    "test": "node tests/verify_nlu.test.js && node --test tests/verify_v2_core.test.js"
   },
   "dependencies": {
-    "clsx": "^2.1.1",
     "lucide-react": "^1.16.0",
+    "qrcode": "^1.5.4",
     "react": "^18.3.1",
-    "react-dom": "^18.3.1",
-    "tailwind-merge": "^2.6.0"
+    "react-dom": "^18.3.1"
   },
   "devDependencies": {
     "@types/react": "^18.3.18",

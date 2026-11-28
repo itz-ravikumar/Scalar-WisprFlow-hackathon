@@ -200,5 +200,3 @@ export function matchCustomerWithAmbiguityCheck(spokenName, customers) {
     clarificationPrompt: null
   };
 }
-
-export const INDIAN_HONORIFICS = PAN_INDIA_HONORIFICS;

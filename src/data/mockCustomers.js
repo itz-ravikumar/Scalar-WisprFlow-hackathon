@@ -337,5 +337,3 @@ export const PAN_INDIA_PRESET_SCENARIOS = [
     description: 'Pan-India code-switched English credit.'
   }
 ];
-
-export const KIRANA_PRESET_SCENARIOS = PAN_INDIA_PRESET_SCENARIOS;

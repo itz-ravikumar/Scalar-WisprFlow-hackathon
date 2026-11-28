@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect } from 'react';
 import { 
   X, 
   Timer, 
@@ -12,10 +12,23 @@ import {
 } from 'lucide-react';
 
 export default function SpeedBenchmarkModal({ isOpen, onClose }) {
+  useEffect(() => {
+    const onKeyDown = (e) => {
+      if (e.key === 'Escape') onClose();
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [onClose]);
+
   if (!isOpen) return null;
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/60 backdrop-blur-xs p-4 animate-in fade-in">
+    <div
+      className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/60 backdrop-blur-xs p-4 animate-in fade-in"
+      role="dialog"
+      aria-modal="true"
+      aria-labelledby="speed-benchmark-title"
+    >
       <div className="bg-white rounded-2xl shadow-2xl max-w-2xl w-full overflow-hidden border border-slate-200">
         {/* Header */}
         <div className="bg-slate-900 text-white p-5 flex items-center justify-between">
@@ -24,7 +37,7 @@ export default function SpeedBenchmarkModal({ isOpen, onClose }) {
               <Timer className="w-5 h-5" />
             </div>
             <div>
-              <h3 className="text-base font-bold text-white">
+              <h3 id="speed-benchmark-title" className="text-base font-bold text-white">
                 Speed & Friction Benchmark (समय और गति की तुलना)
               </h3>
               <p className="text-xs text-slate-400">

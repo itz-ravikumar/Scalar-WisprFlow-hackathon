@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useRef } from 'react';
+import React from 'react';
 import {
   Mic,
   MicOff,
@@ -14,14 +14,13 @@ import {
   Smartphone,
   Speaker,
   Wifi,
-  BatteryCharging
+  WifiOff,
+  BatteryCharging,
+  Calculator
 } from 'lucide-react';
 import AudioVisualizer from './AudioVisualizer';
-import { soundEffects } from '../engine/soundEffects';
-import { noiseSimulator } from '../engine/noiseSimulator';
-import { parseSpokenTransaction, INTENTS } from '../engine/intentExtractor';
 import { formatIndianCurrency } from '../engine/indicNumberParser';
-import { SUPPORTED_LANGUAGES, getLexicon } from '../engine/i18n';
+import { useVoiceTransaction } from '../hooks/useVoiceTransaction';
 
 export default function SoundboxLedger({
   customers,
@@ -29,284 +28,45 @@ export default function SoundboxLedger({
   onUndoLast,
   onTriggerBalanceModal,
   onTriggerSummaryModal,
+  onOpenQuickEntry,
+  isOnline = true,
   hardwareViewMode,
   setHardwareViewMode,
   currentLang = 'hi'
 }) {
-  const [isListening, setIsListening] = useState(false);
-  const [isAmbientNoiseActive, setIsAmbientNoiseActive] = useState(false);
+  const {
+    isListening,
+    isAmbientNoiseActive,
+    flowState,
+    setFlowState,
+    liveTranscript,
+    pendingTx,
+    ambiguityData,
+    clarificationData,
+    setClarificationData,
+    statusMessage,
+    countdown,
+    isSpeakingTts,
+    activeLangConfig,
+    lexicon,
+    toggleAmbientNoise,
+    startListening,
+    stopListening,
+    confirmAndSaveTransaction,
+    cancelPendingTransaction,
+    handleResolveAmbiguity,
+  } = useVoiceTransaction({
+    customers,
+    currentLang,
+    onSaveTransaction,
+    onUndoLast,
+    onTriggerBalanceModal,
+    onTriggerSummaryModal,
+  });
 
-  // Interaction Flow State
-  const [flowState, setFlowState] = useState('IDLE');
-  const [liveTranscript, setLiveTranscript] = useState('');
-  const [pendingTx, setPendingTx] = useState(null);
-  const [ambiguityData, setAmbiguityData] = useState(null);
-  const [clarificationData, setClarificationData] = useState(null);
-  const [statusMessage, setStatusMessage] = useState('Bol kar likhein...');
-  const [countdown, setCountdown] = useState(6);
-  const [isSpeakingTts, setIsSpeakingTts] = useState(false);
 
-  const recognitionRef = useRef(null);
-  const countdownTimerRef = useRef(null);
 
-  const activeLangConfig =
-    SUPPORTED_LANGUAGES.find((l) => l.id === currentLang) || SUPPORTED_LANGUAGES[0];
-  const lexicon = getLexicon(currentLang);
 
-  // Update initial placeholder when language changes
-  useEffect(() => {
-    if (flowState === 'IDLE') {
-      setStatusMessage(
-        `Bol kar likhein (${activeLangConfig.name}): "Sharma ji, 250 ${lexicon.creditTerm}"`
-      );
-    }
-  }, [currentLang]);
-
-  // Initialize Web Speech Recognition with dynamic regional BCP-47 tag
-  useEffect(() => {
-    if (typeof window !== 'undefined') {
-      const SpeechRecognition =
-        window.SpeechRecognition || window.webkitSpeechRecognition;
-      if (SpeechRecognition) {
-        const recognition = new SpeechRecognition();
-        recognition.continuous = false;
-        recognition.interimResults = true;
-        recognition.lang = activeLangConfig.code;
-
-        recognition.onstart = () => {
-          setIsListening(true);
-          soundEffects.playMicListeningChime();
-          setFlowState('LISTENING');
-          setStatusMessage(`Awaaz sun rahe hain (${activeLangConfig.name})...`);
-        };
-
-        recognition.onresult = (event) => {
-          let interim = '';
-          let final = '';
-          for (let i = event.resultIndex; i < event.results.length; ++i) {
-            if (event.results[i].isFinal) {
-              final += event.results[i][0].transcript;
-            } else {
-              interim += event.results[i][0].transcript;
-            }
-          }
-          const currentText = final || interim;
-          setLiveTranscript(currentText);
-
-          if (final) {
-            processSpokenUtterance(final);
-          }
-        };
-
-        recognition.onerror = (event) => {
-          console.warn('Speech recognition error:', event.error);
-          setIsListening(false);
-          if (flowState === 'LISTENING') {
-            setFlowState('IDLE');
-            setStatusMessage('Dubaara bolein ya button dabayein');
-          }
-        };
-
-        recognition.onend = () => {
-          setIsListening(false);
-        };
-
-        recognitionRef.current = recognition;
-      }
-    }
-
-    return () => {
-      if (recognitionRef.current) {
-        try {
-          recognitionRef.current.abort();
-        } catch (e) {}
-      }
-      if (countdownTimerRef.current) clearInterval(countdownTimerRef.current);
-    };
-  }, [currentLang, customers]);
-
-  const toggleAmbientNoise = () => {
-    const active = noiseSimulator.toggle(0.12);
-    setIsAmbientNoiseActive(active);
-  };
-
-  const startListening = () => {
-    if (recognitionRef.current) {
-      try {
-        setLiveTranscript('');
-        recognitionRef.current.lang = activeLangConfig.code;
-        recognitionRef.current.start();
-      } catch (e) {
-        // Already active
-      }
-    } else {
-      setStatusMessage(
-        'Browser live voice support nahi karta — upar Preset Simulators bar use karein!'
-      );
-    }
-  };
-
-  const stopListening = () => {
-    if (recognitionRef.current) {
-      try {
-        recognitionRef.current.stop();
-      } catch (e) {}
-    }
-    setIsListening(false);
-  };
-
-  // Core Processing Handler
-  const processSpokenUtterance = (spokenText) => {
-    setFlowState('PROCESSING');
-    setStatusMessage('Hisaab samajh rahe hain...');
-
-    if (flowState === 'CONFIRMATION_PENDING' && pendingTx) {
-      const intent = parseSpokenTransaction(spokenText, customers, currentLang).intent;
-      if (intent === INTENTS.CONFIRMATION_YES) {
-        confirmAndSaveTransaction(pendingTx);
-        return;
-      } else if (intent === INTENTS.CONFIRMATION_NO) {
-        cancelPendingTransaction();
-        return;
-      }
-    }
-
-    const result = parseSpokenTransaction(spokenText, customers, currentLang);
-
-    if (result.status === 'CONFIRMATION_PENDING') {
-      setPendingTx(result);
-      setFlowState('CONFIRMATION_PENDING');
-      setStatusMessage('Pushti ki jaa rahi hai (Reading back...)');
-
-      setIsSpeakingTts(true);
-      soundEffects.speakText(result.readBackText, activeLangConfig.code);
-      setTimeout(() => setIsSpeakingTts(false), 2600);
-
-      startCountdownTimer(result);
-    } else if (result.status === 'AMBIGUOUS_NAME') {
-      setAmbiguityData(result);
-      setFlowState('AMBIGUOUS');
-      soundEffects.playQuestionChime();
-      soundEffects.speakText(result.clarificationPrompt, activeLangConfig.code);
-      setStatusMessage('Naam me sanshay (Ambiguous name)');
-    } else if (result.status === 'CLARIFICATION_REQUIRED') {
-      setClarificationData(result);
-      setFlowState('CLARIFICATION');
-      soundEffects.playQuestionChime();
-      soundEffects.speakText(result.clarificationPrompt, activeLangConfig.code);
-      setStatusMessage(result.clarificationPrompt);
-    } else if (result.status === 'BALANCE_RESULT') {
-      setFlowState('IDLE');
-      soundEffects.playSuccessSoundboxDing();
-      soundEffects.speakText(result.readBackText, activeLangConfig.code);
-      setStatusMessage(result.readBackText);
-      onTriggerBalanceModal(result.customer);
-    } else if (result.status === 'READY_TO_UNDO') {
-      setFlowState('UNDO_SUCCESS');
-      soundEffects.playCancelChime();
-      soundEffects.speakText(result.readBackText, activeLangConfig.code);
-      onUndoLast();
-      setStatusMessage('Aakhiri hisaab cancel kar diya gaya');
-      setTimeout(() => setFlowState('IDLE'), 2800);
-    } else if (result.status === 'READY_SUMMARY') {
-      setFlowState('IDLE');
-      soundEffects.playSuccessSoundboxDing();
-      soundEffects.speakText(result.readBackText, activeLangConfig.code);
-      onTriggerSummaryModal();
-    } else {
-      setFlowState('IDLE');
-      soundEffects.playCancelChime();
-      setStatusMessage('Awaaz saaf nahi thi. Kripya dubaara bolein.');
-    }
-  };
-
-  const startCountdownTimer = (tx) => {
-    if (countdownTimerRef.current) clearInterval(countdownTimerRef.current);
-    setCountdown(6);
-
-    countdownTimerRef.current = setInterval(() => {
-      setCountdown((prev) => {
-        if (prev <= 1) {
-          clearInterval(countdownTimerRef.current);
-          confirmAndSaveTransaction(tx);
-          return 0;
-        }
-        return prev - 1;
-      });
-    }, 1000);
-  };
-
-  const confirmAndSaveTransaction = (tx) => {
-    if (countdownTimerRef.current) clearInterval(countdownTimerRef.current);
-    setFlowState('CONFIRMED');
-
-    soundEffects.playSuccessSoundboxDing();
-
-    onSaveTransaction({
-      customerId: tx.customer.id,
-      customerName: tx.customer.name,
-      amount: tx.amount,
-      type: tx.actionType,
-      note:
-        tx.actionType === 'UDHAAR'
-          ? `${activeLangConfig.name} Credit`
-          : `${activeLangConfig.name} Payment`,
-      readBackText: tx.readBackText,
-      confirmedBy: 'voice-two-party',
-      timestamp: new Date().toISOString()
-    });
-
-    setStatusMessage(
-      `✅ ${tx.customer.name}: ${formatIndianCurrency(tx.amount)} ${
-        tx.actionType === 'UDHAAR' ? lexicon.creditTerm : lexicon.paymentTerm
-      } darj`
-    );
-
-    setTimeout(() => {
-      setFlowState('IDLE');
-      setPendingTx(null);
-    }, 2400);
-  };
-
-  const cancelPendingTransaction = () => {
-    if (countdownTimerRef.current) clearInterval(countdownTimerRef.current);
-    soundEffects.playCancelChime();
-    setFlowState('IDLE');
-    setPendingTx(null);
-    setStatusMessage('Len-den cancel kar diya gaya');
-  };
-
-  const handleResolveAmbiguity = (chosenCustomer) => {
-    if (!ambiguityData) return;
-    const resolvedTx = {
-      ...ambiguityData,
-      customer: chosenCustomer,
-      readBackText: lexicon.formatReadBack(
-        chosenCustomer.name,
-        ambiguityData.amount || 250,
-        true
-      )
-    };
-    setAmbiguityData(null);
-    setPendingTx(resolvedTx);
-    setFlowState('CONFIRMATION_PENDING');
-    soundEffects.speakText(resolvedTx.readBackText, activeLangConfig.code);
-    startCountdownTimer(resolvedTx);
-  };
-
-  // External test trigger listener
-  useEffect(() => {
-    window.__simulateKiranaVoice = (text) => {
-      setLiveTranscript(text);
-      soundEffects.playMicListeningChime();
-      setTimeout(() => {
-        processSpokenUtterance(text);
-      }, 400);
-    };
-    return () => {
-      delete window.__simulateKiranaVoice;
-    };
-  }, [customers, flowState, pendingTx, ambiguityData, currentLang]);
 
   return (
     <div
@@ -662,21 +422,36 @@ export default function SoundboxLedger({
           </button>
         </div>
 
+        {onOpenQuickEntry && (
+          <button
+            type="button"
+            onClick={onOpenQuickEntry}
+            className="w-full py-2 px-3 rounded-xl bg-surface-low hover:bg-surface-container border border-brass/30 text-brass font-semibold text-xs flex items-center justify-center gap-2 transition-colors"
+          >
+            <Calculator className="w-4 h-4" aria-hidden="true" />
+            <span>Manual Quick Entry (No-Mic Keypad)</span>
+          </button>
+        )}
+
         {/* Bottom Hardware Telemetry */}
         <div className="flex items-center justify-between font-mono text-[10px] text-[#a98987] pt-1">
           <span className="flex items-center space-x-1.5">
-            <span className="w-1.5 h-1.5 rounded-full bg-led-emerald" />
+            <span className={`w-1.5 h-1.5 rounded-full ${isOnline ? 'bg-led-emerald' : 'bg-brass'}`} />
             <span>BOL-KHATA IOT v2.4</span>
           </span>
           <div className="flex items-center space-x-3">
             <span className="flex items-center space-x-1 text-led-emerald">
-              <BatteryCharging className="w-3.5 h-3.5" />
+              <BatteryCharging className="w-3.5 h-3.5" aria-hidden="true" />
               <span>88%</span>
             </span>
             <span>•</span>
-            <span className="flex items-center space-x-1 text-brass">
-              <Wifi className="w-3.5 h-3.5" />
-              <span>4G VOLTE</span>
+            <span className={`flex items-center space-x-1 ${isOnline ? 'text-led-emerald' : 'text-brass'}`}>
+              {isOnline ? (
+                <Wifi className="w-3.5 h-3.5" aria-hidden="true" />
+              ) : (
+                <WifiOff className="w-3.5 h-3.5" aria-hidden="true" />
+              )}
+              <span>{isOnline ? 'ONLINE' : 'OFFLINE'}</span>
             </span>
           </div>
         </div>

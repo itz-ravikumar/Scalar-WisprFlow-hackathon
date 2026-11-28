@@ -1,12 +1,15 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useMemo, useEffect, lazy, Suspense } from 'react';
 import ScenarioBar from './components/ScenarioBar';
 import SoundboxLedger from './components/SoundboxLedger';
 import CustomerLedger from './components/CustomerLedger';
-import CustomerDetailModal from './components/CustomerDetailModal';
-import DailySummaryModal from './components/DailySummaryModal';
-import WhatsAppSlipModal from './components/WhatsAppSlipModal';
-import SpeedBenchmarkModal from './components/SpeedBenchmarkModal';
-import { INITIAL_CUSTOMERS } from './data/mockCustomers';
+import { useLedgerStore } from './hooks/useLedgerStore';
+
+const CustomerDetailModal = lazy(() => import('./components/CustomerDetailModal'));
+const DailySummaryModal = lazy(() => import('./components/DailySummaryModal'));
+const WhatsAppSlipModal = lazy(() => import('./components/WhatsAppSlipModal'));
+const SpeedBenchmarkModal = lazy(() => import('./components/SpeedBenchmarkModal'));
+const ShopSettingsModal = lazy(() => import('./components/ShopSettingsModal'));
+const QuickEntrySheet = lazy(() => import('./components/QuickEntrySheet'));
 import { SUPPORTED_LANGUAGES } from './engine/i18n';
 import { formatIndianCurrency } from './engine/indicNumberParser';
 import {
@@ -14,154 +17,92 @@ import {
   Calendar,
   Timer,
   RefreshCw,
-  Globe
+  Globe,
+  Settings
 } from 'lucide-react';
 
-function safeLoadJson(key, fallback) {
-  try {
-    const saved = localStorage.getItem(key);
-    return saved ? JSON.parse(saved) : fallback;
-  } catch (err) {
-    console.warn(`Failed to parse localStorage key "${key}":`, err);
-    return fallback;
-  }
-}
-
 export default function App() {
-  // Multilingual State
-  const [currentLang, setCurrentLang] = useState(() => {
-    try {
-      return localStorage.getItem('bol_khata_lang') || 'hi';
-    } catch {
-      return 'hi';
-    }
-  });
+  const {
+    isHydrated,
+    currentLang,
+    setCurrentLang,
+    customers,
+    todayTransactions,
+    shopProfile,
+    setShopProfile,
+    saveTransaction,
+    undoLast,
+    resetData,
+    exportBackup,
+    importBackup,
+  } = useLedgerStore();
 
-  // Master customer and transaction states
-  const [customers, setCustomers] = useState(() => {
-    return safeLoadJson('bol_khata_customers', INITIAL_CUSTOMERS);
-  });
-
-  const [todayTransactions, setTodayTransactions] = useState(() => {
-    return safeLoadJson('bol_khata_today_tx', []);
-  });
-
-  // Modals
-  const [selectedCustomer, setSelectedCustomer] = useState(null);
-  const [whatsAppCustomer, setWhatsAppCustomer] = useState(null);
+  // Modals (store IDs so open modals always reflect latest customer balance)
+  const [selectedCustomerId, setSelectedCustomerId] = useState(null);
+  const [whatsAppCustomerId, setWhatsAppCustomerId] = useState(null);
   const [isSummaryOpen, setIsSummaryOpen] = useState(false);
   const [isBenchmarkOpen, setIsBenchmarkOpen] = useState(false);
+  const [isSettingsOpen, setIsSettingsOpen] = useState(false);
+  const [isQuickEntryOpen, setIsQuickEntryOpen] = useState(false);
   const [hardwareViewMode, setHardwareViewMode] = useState(false);
-
-  // Sync with localStorage
-  useEffect(() => {
-    localStorage.setItem('bol_khata_lang', currentLang);
-  }, [currentLang]);
+  const [isOnline, setIsOnline] = useState(
+    typeof navigator !== 'undefined' ? navigator.onLine : true
+  );
 
   useEffect(() => {
-    localStorage.setItem('bol_khata_customers', JSON.stringify(customers));
-  }, [customers]);
+    const goOnline = () => setIsOnline(true);
+    const goOffline = () => setIsOnline(false);
+    window.addEventListener('online', goOnline);
+    window.addEventListener('offline', goOffline);
+    return () => {
+      window.removeEventListener('online', goOnline);
+      window.removeEventListener('offline', goOffline);
+    };
+  }, []);
 
-  useEffect(() => {
-    localStorage.setItem('bol_khata_today_tx', JSON.stringify(todayTransactions));
-  }, [todayTransactions]);
+  const selectedCustomer = useMemo(
+    () => customers.find((c) => c.id === selectedCustomerId) || null,
+    [customers, selectedCustomerId]
+  );
+  const whatsAppCustomer = useMemo(
+    () => customers.find((c) => c.id === whatsAppCustomerId) || null,
+    [customers, whatsAppCustomerId]
+  );
 
   const activeLangObj =
     SUPPORTED_LANGUAGES.find((l) => l.id === currentLang) || SUPPORTED_LANGUAGES[0];
 
-  const todayTotalVolume = todayTransactions.reduce((sum, tx) => sum + (tx.amount || 0), 0);
+  const todayTotalVolume = useMemo(
+    () => todayTransactions.reduce((sum, tx) => sum + (tx.amount || 0), 0),
+    [todayTransactions]
+  );
 
-  // Save Transaction
-  const handleSaveTransaction = (tx) => {
-    setCustomers((prevCustomers) => {
-      const existing = prevCustomers.find(
-        (c) =>
-          c.id === tx.customerId ||
-          c.name.toLowerCase() === tx.customerName.toLowerCase()
-      );
-
-      if (existing) {
-        const delta = tx.type === 'UDHAAR' ? tx.amount : -tx.amount;
-        const newBalance = Math.max(0, existing.balance + delta);
-        const newTxItem = {
-          id: 'tx_' + Date.now(),
-          type: tx.type,
-          amount: tx.amount,
-          note: tx.note,
-          date: tx.timestamp,
-          confirmedBy: tx.confirmedBy
-        };
-
-        return prevCustomers.map((c) => {
-          if (c.id === existing.id) {
-            return {
-              ...c,
-              balance: newBalance,
-              lastTransactionDate: tx.timestamp,
-              transactions: [...(c.transactions || []), newTxItem]
-            };
-          }
-          return c;
-        });
-      } else {
-        const newCust = {
-          id: 'cust_' + Date.now(),
-          name: tx.customerName,
-          phone: '+91 98000 00000',
-          address: 'Neighbourhood Resident',
-          balance: tx.type === 'UDHAAR' ? tx.amount : 0,
-          isNew: true,
-          lastTransactionDate: tx.timestamp,
-          transactions: [
-            {
-              id: 'tx_' + Date.now(),
-              type: tx.type,
-              amount: tx.amount,
-              note: tx.note,
-              date: tx.timestamp,
-              confirmedBy: tx.confirmedBy
-            }
-          ]
-        };
-        return [newCust, ...prevCustomers];
-      }
+  const handleRecordUpiPayment = (customer) => {
+    if (!customer || customer.balance <= 0) return;
+    saveTransaction({
+      customerId: customer.id,
+      customerName: customer.name,
+      type: 'JAMA',
+      amount: customer.balance,
+      note: 'UPI Payment Received',
+      timestamp: new Date().toISOString(),
+      confirmedBy: 'upi_slip',
     });
-
-    setTodayTransactions((prev) => [tx, ...prev]);
-  };
-
-  const handleUndoLast = () => {
-    if (todayTransactions.length === 0) return;
-    const lastTx = todayTransactions[0];
-
-    setCustomers((prev) => {
-      return prev.map((c) => {
-        if (
-          c.id === lastTx.customerId ||
-          c.name.toLowerCase() === lastTx.customerName.toLowerCase()
-        ) {
-          const delta = lastTx.type === 'UDHAAR' ? -lastTx.amount : lastTx.amount;
-          return {
-            ...c,
-            balance: Math.max(0, c.balance + delta),
-            transactions: (c.transactions || []).filter((t) => t.id !== lastTx.id)
-          };
-        }
-        return c;
-      });
-    });
-
-    setTodayTransactions((prev) => prev.slice(1));
   };
 
   const handleResetData = () => {
     if (window.confirm('Reset all customer records to Pan-India default Kirana data?')) {
-      setCustomers(INITIAL_CUSTOMERS);
-      setTodayTransactions([]);
-      localStorage.removeItem('bol_khata_customers');
-      localStorage.removeItem('bol_khata_today_tx');
+      resetData();
     }
   };
+
+  if (!isHydrated) {
+    return (
+      <div className="min-h-screen bg-surface flex items-center justify-center text-brass font-mono text-sm">
+        Loading Bol-Khata Ledger...
+      </div>
+    );
+  }
 
   const handleSelectScenario = (scenario) => {
     if (scenario.lang && scenario.lang !== currentLang) {
@@ -194,7 +135,7 @@ export default function App() {
             <div>
               <div className="flex flex-wrap items-center gap-2">
                 <h1 className="text-base sm:text-lg font-extrabold tracking-tight text-[#e2e2e6]">
-                  Gupta Kirana &amp; General Store
+                  {shopProfile.storeName}
                 </h1>
                 <span className="font-mono text-[10px] font-bold px-2 py-0.5 rounded-full bg-surface-high text-brass border border-brass/25">
                   ESTD 1994
@@ -256,7 +197,17 @@ export default function App() {
             </button>
 
             <button
+              onClick={() => setIsSettingsOpen(true)}
+              className="px-3 py-1.5 rounded-lg bg-surface-container hover:bg-surface-high text-[#e2e2e6] border border-surface-high text-xs font-semibold flex items-center space-x-1.5 shadow-[inset_0_1px_0_rgba(255,255,255,0.08),0_2px_4px_rgba(0,0,0,0.4)] transition-all active:translate-y-0.5"
+              title="Shop Profile & UPI Setup"
+            >
+              <Settings className="w-3.5 h-3.5 text-brass" />
+              <span className="hidden sm:inline">{shopProfile.upiVpa ? 'UPI Ready' : 'UPI Setup'}</span>
+            </button>
+
+            <button
               onClick={handleResetData}
+              aria-label="Reset Demo Data"
               className="w-8 h-8 rounded-lg bg-surface-container hover:bg-surface-high text-[#a98987] hover:text-[#e2e2e6] flex items-center justify-center shadow-[inset_0_1px_0_rgba(255,255,255,0.08),0_2px_4px_rgba(0,0,0,0.4)] transition-all active:translate-y-0.5"
               title="Reset Demo Data"
             >
@@ -278,10 +229,12 @@ export default function App() {
         >
           <SoundboxLedger
             customers={customers}
-            onSaveTransaction={handleSaveTransaction}
-            onUndoLast={handleUndoLast}
-            onTriggerBalanceModal={(cust) => setSelectedCustomer(cust)}
+            onSaveTransaction={saveTransaction}
+            onUndoLast={undoLast}
+            onTriggerBalanceModal={(cust) => setSelectedCustomerId(cust?.id || null)}
             onTriggerSummaryModal={() => setIsSummaryOpen(true)}
+            onOpenQuickEntry={() => setIsQuickEntryOpen(true)}
+            isOnline={isOnline}
             hardwareViewMode={hardwareViewMode}
             setHardwareViewMode={setHardwareViewMode}
             currentLang={currentLang}
@@ -294,43 +247,74 @@ export default function App() {
           <div className="lg:col-span-7 xl:col-span-7">
             <CustomerLedger
               customers={customers}
-              onSelectCustomer={(cust) => setSelectedCustomer(cust)}
-              onOpenWhatsAppSlip={(cust) => setWhatsAppCustomer(cust)}
+              onSelectCustomer={(cust) => setSelectedCustomerId(cust?.id || null)}
+              onOpenWhatsAppSlip={(cust) => setWhatsAppCustomerId(cust?.id || null)}
             />
           </div>
         )}
       </main>
 
-      {/* 4. Modals */}
-      <CustomerDetailModal
-        customer={selectedCustomer}
-        onClose={() => setSelectedCustomer(null)}
-        onOpenWhatsAppSlip={(c) => {
-          setSelectedCustomer(null);
-          setWhatsAppCustomer(c);
-        }}
-        onQuickVoiceEntry={(phrase) => {
-          if (window.__simulateKiranaVoice) window.__simulateKiranaVoice(phrase);
-        }}
-      />
+      {/* 4. Modals (lazy-loaded to keep initial mobile bundle small) */}
+      <Suspense fallback={null}>
+        {selectedCustomer && (
+          <CustomerDetailModal
+            customer={selectedCustomer}
+            onClose={() => setSelectedCustomerId(null)}
+            onOpenWhatsAppSlip={(c) => {
+              setSelectedCustomerId(null);
+              setWhatsAppCustomerId(c?.id || null);
+            }}
+            onQuickVoiceEntry={(phrase) => {
+              if (window.__simulateKiranaVoice) window.__simulateKiranaVoice(phrase);
+            }}
+          />
+        )}
 
-      <WhatsAppSlipModal
-        customer={whatsAppCustomer}
-        onClose={() => setWhatsAppCustomer(null)}
-        currentLang={currentLang}
-      />
+        {whatsAppCustomer && (
+          <WhatsAppSlipModal
+            customer={whatsAppCustomer}
+            shopProfile={shopProfile}
+            onClose={() => setWhatsAppCustomerId(null)}
+            onOpenSettings={() => setIsSettingsOpen(true)}
+            onRecordPayment={handleRecordUpiPayment}
+            currentLang={currentLang}
+          />
+        )}
 
-      <DailySummaryModal
-        isOpen={isSummaryOpen}
-        onClose={() => setIsSummaryOpen(false)}
-        customers={customers}
-        todayTransactions={todayTransactions}
-      />
+        {isQuickEntryOpen && (
+          <QuickEntrySheet
+            customers={customers}
+            onSaveTransaction={saveTransaction}
+            onClose={() => setIsQuickEntryOpen(false)}
+          />
+        )}
 
-      <SpeedBenchmarkModal
-        isOpen={isBenchmarkOpen}
-        onClose={() => setIsBenchmarkOpen(false)}
-      />
+        {isSettingsOpen && (
+          <ShopSettingsModal
+            profile={shopProfile}
+            onSave={setShopProfile}
+            onClose={() => setIsSettingsOpen(false)}
+            onExportBackup={exportBackup}
+            onImportBackup={importBackup}
+          />
+        )}
+
+        {isSummaryOpen && (
+          <DailySummaryModal
+            isOpen={isSummaryOpen}
+            onClose={() => setIsSummaryOpen(false)}
+            customers={customers}
+            todayTransactions={todayTransactions}
+          />
+        )}
+
+        {isBenchmarkOpen && (
+          <SpeedBenchmarkModal
+            isOpen={isBenchmarkOpen}
+            onClose={() => setIsBenchmarkOpen(false)}
+          />
+        )}
+      </Suspense>
     </div>
   );
 }
